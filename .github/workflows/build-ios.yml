@@ -1,0 +1,49 @@
+name: Build iPhone App
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Prepare Xcode project
+        working-directory: ios
+        run: |
+          xcodebuild -version
+          command -v xcodegen >/dev/null || brew install xcodegen
+          bash scripts/fetch-models.sh
+          xcodegen generate
+
+      - name: Build for a physical iPhone
+        working-directory: ios
+        run: |
+          xcodebuild -project RefYOLOCamera.xcodeproj -scheme RefYOLOCamera \
+            -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/ref-yolo-build" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY= build
+
+      - name: Package unsigned IPA
+        run: |
+          app="$RUNNER_TEMP/ref-yolo-build/Build/Products/Release-iphoneos/RefYOLOCamera.app"
+          test -d "$app/ref_yolo_world_x_multidataset_fp16.mlmodelc"
+          test -d "$app/ref_yolo_world_x_multidataset_text_encoder_fp16.mlmodelc"
+          xcrun lipo -verify_arch arm64 "$app/RefYOLOCamera"
+          mkdir -p "$RUNNER_TEMP/ref-yolo-ipa/Payload"
+          cp -R "$app" "$RUNNER_TEMP/ref-yolo-ipa/Payload/"
+          cd "$RUNNER_TEMP/ref-yolo-ipa"
+          zip -qry RefYOLOCamera.ipa Payload
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: RefYOLOCamera
+          path: ${{ runner.temp }}/ref-yolo-ipa/RefYOLOCamera.ipa
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7

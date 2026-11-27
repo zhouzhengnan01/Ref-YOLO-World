@@ -1,0 +1,34 @@
+name: RefYOLOCamera
+targets:
+  RefYOLOCamera:
+    type: application
+    platform: iOS
+    deploymentTarget: "18.0"
+    sources:
+      - App
+      - path: Models/ref_yolo_world_x_multidataset_fp16.mlpackage
+        type: file
+        buildPhase: sources
+      - path: Models/ref_yolo_world_x_multidataset_text_encoder_fp16.mlpackage
+        type: file
+        buildPhase: sources
+    info:
+      path: Info.plist
+      properties:
+        CFBundleDisplayName: Ref YOLO Camera
+        NSCameraUsageDescription: 相机画面仅在本机用于实时目标检测，不上传也不保存。
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: org.refyoloworld.localcamera
+      TARGETED_DEVICE_FAMILY: "1"
+      SWIFT_VERSION: "5.0"
+      MARKETING_VERSION: "1.0"
+      CURRENT_PROJECT_VERSION: "1"
+schemes:
+  RefYOLOCamera:
+    build:
+      targets:
+        RefYOLOCamera: all
+    run:
+      config: Debug

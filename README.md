@@ -78,6 +78,9 @@ camera frame.
 | Text encoder | FP16 | [🤗 Download link](https://huggingface.co/sakusaku3939/Ref-YOLO-World/tree/main/ref_yolo_world_x_multidataset_text_encoder_fp16.mlpackage) |
 | Detector | FP16 | [🤗 Download link](https://huggingface.co/sakusaku3939/Ref-YOLO-World/tree/main/ref_yolo_world_x_multidataset_fp16.mlpackage) |
 
+To build the included native iPhone camera demo from Windows, see the
+[Windows-to-iPhone guide (中文)](ios/README.md).
+
 ## 🚀 Demo
 
 Try the [browser demo](https://huggingface.co/spaces/sakusaku3939/Ref-YOLO-World),

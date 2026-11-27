@@ -17,3 +17,8 @@ demo_outputs/
 .DS_Store
 .idea/
 .vscode/
+
+# Generated iOS project, models and install package.
+/ios/Models/
+/ios/RefYOLOCamera.xcodeproj/
+/ios/Info.plist
