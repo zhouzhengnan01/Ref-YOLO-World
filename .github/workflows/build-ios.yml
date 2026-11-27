@@ -21,6 +21,12 @@ jobs:
           bash scripts/fetch-models.sh
           xcodegen generate
 
+      - name: Test offline text tokenization
+        working-directory: ios
+        run: |
+          swiftc App/CLIPTokenizer.swift Tests/CLIPTokenizerSmoke.swift -o "$RUNNER_TEMP/clip-tokenizer-test"
+          "$RUNNER_TEMP/clip-tokenizer-test" Models/tokenizer.json
+
       - name: Build for a physical iPhone
         working-directory: ios
         run: |
@@ -34,6 +40,7 @@ jobs:
           app="$RUNNER_TEMP/ref-yolo-build/Build/Products/Release-iphoneos/RefYOLOCamera.app"
           test -d "$app/ref_yolo_world_x_multidataset_fp16.mlmodelc"
           test -d "$app/ref_yolo_world_x_multidataset_text_encoder_fp16.mlmodelc"
+          test -s "$app/tokenizer.json"
           xcrun lipo -verify_arch arm64 "$app/RefYOLOCamera"
           mkdir -p "$RUNNER_TEMP/ref-yolo-ipa/Payload"
           cp -R "$app" "$RUNNER_TEMP/ref-yolo-ipa/Payload/"

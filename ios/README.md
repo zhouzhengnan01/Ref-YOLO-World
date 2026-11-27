@@ -1,6 +1,6 @@
 # 只用 Windows，把原生检测 App 装到 iPhone
 
-这个最小版使用后置相机，在 iPhone 上用 Core ML 检测 `the white cup`（白色杯子），显示一个框和实际处理帧率。两份官方模型随 App 打包；正常运行时不用网络，也不上传或保存画面。需要 iOS 18 或以上，iPhone 15 Pro / iOS 27.2 满足这个版本要求。
+打开 App，在输入框里填写要找的物体（例如 `a red mug` 或 `a person in a red shirt`），点「检测」后，后置相机会实时框出最匹配的目标并显示置信度和 FPS。推荐使用英文描述；换目标时输入新描述再点「检测」。两份官方模型和 CLIP 词表随 App 打包，推理和文字编码都在手机本机运行，无需联网，不上传或保存画面。需要 iOS 18 或以上，iPhone 15 Pro / iOS 27.2 满足这个版本要求。
 
 整个流程是 **Windows 上传源码 → GitHub 编译 → 下载 `.ipa` → Windows 用 USB 安装到 iPhone**。不用买 Mac、租 Mac 或装 Python。GitHub 只负责编译，不负责推理，也不需要你的 Apple 账号。
 
@@ -29,7 +29,7 @@ git push "https://github.com/$owner/Ref-YOLO-World.git" HEAD:main
 2. 左侧点 **Build iPhone App**，右侧点 **Run workflow**，确认分支是 `main`，再点绿色的 **Run workflow**。
 3. 等这一条任务变成绿色勾号，点进任务，在页面底部 **Artifacts** 下载 **RefYOLOCamera**。下载的是 ZIP，**解压一次**，取出 `RefYOLOCamera.ipa`。不要把 `.ipa` 本身再解压。
 
-工作流跑在 GitHub 提供的 `xcode-27` 构建机上，自动下载并校验两份公开的 Core ML 模型。这个 `.ipa` **还没签名**，不能直接从 iPhone 的「文件」App 安装。任务如果失败，点进红色步骤看日志；如果找不到工作流，先确认你自己的仓库 `main` 分支上已经出现 `.github/workflows/build-ios.yml`。
+工作流跑在 GitHub 提供的 `xcode-27` 构建机上，自动下载并校验两份 Core ML 模型和 CLIP 词表。这个 `.ipa` **还没签名**，不能直接从 iPhone 的「文件」App 安装。任务如果失败，点进红色步骤看日志；如果找不到工作流，先确认你自己的仓库 `main` 分支上已经出现 `.github/workflows/build-ios.yml`。
 
 ## 3. 在 Windows 签名并通过 USB 安装
 
@@ -42,4 +42,6 @@ git push "https://github.com/$owner/Ref-YOLO-World.git" HEAD:main
 
 ## 4. 验证在 iPhone 本机运行
 
-在主屏幕打开 **Ref YOLO Camera**，允许相机访问，对准一个白色杯子。预览中应该看到检测框，底部会显示实际 FPS。首次成功打开后，可以拔掉 USB 并开启飞行模式再试一次。这个版本的提示词固定，不能在界面改成其他目标。
+在主屏幕打开 **Ref YOLO Camera**，允许相机访问。输入 `the white cup`，点「检测」，再将相机对准白色杯子。然后把输入改成其他物体，再点「检测」，确认框随描述改变。首次成功打开后，可以拔掉 USB 并开启飞行模式再试一次。
+
+如果已经装过旧版，更新时用同一个 Apple 账号和相同的 Bundle ID 在 Sideloadly 安装新的 `.ipa`，可以覆盖旧版，不必重新 Fork。

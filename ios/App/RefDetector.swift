@@ -20,15 +20,15 @@ struct Detection {
 }
 
 final class RefDetector {
-    static let prompt = "the white cup"
     private static let size = 640
-    private static let tokenCount = 77
-    // Verified against openai/clip-vit-base-patch32; includes BOS and EOS.
-    private static let promptIDs: [Int32] = [49406, 518, 1579, 1937, 49407]
+    private static let tokenCount = CLIPTokenizer.sequenceLength
 
     private let model: MLModel
+    private let config: MLModelConfiguration
     private let imageTensor: MLMultiArray
-    private let modelInput: MLDictionaryFeatureProvider
+    private var modelInput: MLDictionaryFeatureProvider?
+    private var tokenizer: CLIPTokenizer?
+    private var textEncoder: MLModel?
     private let context = CIContext(options: [.cacheIntermediates: false])
     private let colorSpace = CGColorSpace(name: CGColorSpace.sRGB)!
     private let paddedBuffer: CVPixelBuffer
@@ -36,11 +36,8 @@ final class RefDetector {
     init() throws {
         let config = MLModelConfiguration()
         config.computeUnits = .all
-        let text = try Self.encodePrompt(config: config)
         let model = try Self.loadModel("ref_yolo_world_x_multidataset_fp16", config: config)
         let imageTensor = try MLMultiArray(shape: [1, 3, 640, 640], dataType: .float32)
-        var features = text
-        features["images"] = MLFeatureValue(multiArray: imageTensor)
 
         var buffer: CVPixelBuffer?
         let attributes = [kCVPixelBufferIOSurfacePropertiesKey as String: [:] as [String: Any]] as CFDictionary
@@ -51,9 +48,29 @@ final class RefDetector {
         }
 
         self.model = model
+        self.config = config
         self.imageTensor = imageTensor
-        self.modelInput = try MLDictionaryFeatureProvider(dictionary: features)
         self.paddedBuffer = buffer
+    }
+
+    /// Replaces the cached text features only when the user submits a new prompt.
+    func setPrompt(_ prompt: String) throws {
+        modelInput = nil
+        if tokenizer == nil {
+            guard let url = Bundle.main.url(forResource: "tokenizer", withExtension: "json") else {
+                throw CameraError.setup("安装包内找不到 CLIP 词表。")
+            }
+            tokenizer = try CLIPTokenizer(contentsOf: url)
+        }
+        guard let tokenizer else { throw CLIPTokenizer.TokenizerError.invalidVocabulary }
+        let encoding = try tokenizer.encode(prompt)
+        if textEncoder == nil {
+            textEncoder = try Self.loadModel("ref_yolo_world_x_multidataset_text_encoder_fp16", config: config)
+        }
+        guard let textEncoder else { throw CameraError.setup("无法加载文本编码器。") }
+        var features = try Self.encodePrompt(encoding, with: textEncoder)
+        features["images"] = MLFeatureValue(multiArray: imageTensor)
+        modelInput = try MLDictionaryFeatureProvider(dictionary: features)
     }
 
     /// Called only on the serial capture queue, so all buffers can be reused.
@@ -77,10 +94,15 @@ final class RefDetector {
         let padding = CIImage(color: CIColor(red: gray, green: gray, blue: gray)).cropped(to: bounds)
         let letterboxed = resized.composited(over: padding)
 
-        context.render(letterboxed, to: paddedBuffer, bounds: bounds, colorSpace: colorSpace)
-        try fillImageTensor()
-        let output = try model.prediction(from: modelInput)
-        let detection = try Self.decodeTop1(output, content: imageRect)
+        let detection: Detection?
+        if let modelInput {
+            context.render(letterboxed, to: paddedBuffer, bounds: bounds, colorSpace: colorSpace)
+            try fillImageTensor()
+            let output = try model.prediction(from: modelInput)
+            detection = try Self.decodeTop1(output, content: imageRect)
+        } else {
+            detection = nil // Live preview only, until the user submits a description.
+        }
         // Display the same square seen by the model so the box and frame stay aligned.
         guard let preview = context.createCGImage(letterboxed, from: bounds,
                                                   format: .RGBA8, colorSpace: colorSpace) else {
@@ -120,17 +142,16 @@ final class RefDetector {
         return try MLModel(contentsOf: url, configuration: config)
     }
 
-    private static func encodePrompt(config: MLModelConfiguration) throws -> [String: MLFeatureValue] {
-        let encoder = try loadModel("ref_yolo_world_x_multidataset_text_encoder_fp16", config: config)
+    private static func encodePrompt(_ encoding: CLIPTokenizer.Encoding,
+                                     with encoder: MLModel) throws -> [String: MLFeatureValue] {
         let ids = try MLMultiArray(shape: [1, 77], dataType: .int32)
         let mask = try MLMultiArray(shape: [1, 77], dataType: .int32)
         let tokenMask = try MLMultiArray(shape: [1, 1, 77], dataType: .float32)
         let textMask = try MLMultiArray(shape: [1, 1], dataType: .float32)
         for i in 0..<tokenCount {
-            let valid = i < promptIDs.count
-            ids[i] = NSNumber(value: valid ? promptIDs[i] : 49407)
-            mask[i] = NSNumber(value: valid ? 1 : 0)
-            tokenMask[i] = NSNumber(value: valid ? 1 : 0)
+            ids[i] = NSNumber(value: encoding.ids[i])
+            mask[i] = NSNumber(value: encoding.attentionMask[i])
+            tokenMask[i] = NSNumber(value: encoding.attentionMask[i])
         }
         textMask[0] = 1
 

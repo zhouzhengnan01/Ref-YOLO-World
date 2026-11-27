@@ -10,18 +10,25 @@ final class CameraCapture: NSObject, ObservableObject, AVCaptureVideoDataOutputS
         let image: CGImage
         let detection: Detection?
         let fps: Double?
+        let promptRevision: Int
     }
 
     @Published private(set) var frame: Frame?
     @Published private(set) var status = "正在准备相机…"
+    @Published private(set) var isReady = false
+    @Published private(set) var isUpdatingPrompt = false
+    @Published private(set) var activePrompt: String?
+    @Published private(set) var promptError: String?
 
     private var wantsCamera = false     // Main thread only.
+    private var promptRevision = 0     // Main thread only.
     private let queue = DispatchQueue(label: "ref-yolo.camera", qos: .userInitiated,
                                       autoreleaseFrequency: .workItem)
     private let session = AVCaptureSession()
     private var engine: RefDetector?    // Capture queue only from here on.
     private var configured = false
     private var failed = false
+    private var appliedPromptRevision = 0
     private var lastFrameTime: TimeInterval?
     private var smoothedFPS: Double?
 
@@ -47,11 +54,48 @@ final class CameraCapture: NSObject, ObservableObject, AVCaptureVideoDataOutputS
     func stop() {
         guard wantsCamera else { return }
         wantsCamera = false
+        isReady = false
         frame = nil
         queue.async { [weak self] in
             guard let self, self.session.isRunning else { return }
             self.session.stopRunning()
         }
+    }
+
+    func submitPrompt(_ text: String) {
+        let prompt = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard isReady, !isUpdatingPrompt, !prompt.isEmpty, prompt != activePrompt else { return }
+        promptRevision += 1
+        let revision = promptRevision
+        isUpdatingPrompt = true
+        activePrompt = nil
+        promptError = nil
+        // Serialize the prompt update with prediction: a frame never uses partial text features.
+        queue.async { [weak self] in
+            guard let self else { return }
+            let errorMessage: String?
+            do {
+                guard let engine = self.engine else { throw CameraError.setup("检测器尚未就绪。") }
+                try engine.setPrompt(prompt)
+                errorMessage = nil
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+            self.appliedPromptRevision = revision
+            self.lastFrameTime = nil
+            self.smoothedFPS = nil
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.promptRevision == revision else { return }
+                self.activePrompt = errorMessage == nil ? prompt : nil
+                self.promptError = errorMessage
+                self.isUpdatingPrompt = false
+            }
+        }
+    }
+
+    var currentFrame: Frame? {
+        guard let frame, frame.promptRevision == promptRevision else { return nil }
+        return frame
     }
 
     private func permissionDenied() {
@@ -71,7 +115,11 @@ final class CameraCapture: NSObject, ObservableObject, AVCaptureVideoDataOutputS
                 self.smoothedFPS = nil
                 if !self.session.isRunning { self.session.startRunning() }
                 guard self.session.isRunning else { throw CameraError.setup("相机启动失败。") }
-                self.setStatus("请将后置相机对准白色杯子。")
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, self.wantsCamera else { return }
+                    self.status = "请输入要检测的物体描述。"
+                    self.isReady = true
+                }
             } catch {
                 self.setStatus(error.localizedDescription)
             }
@@ -122,15 +170,19 @@ final class CameraCapture: NSObject, ObservableObject, AVCaptureVideoDataOutputS
                 smoothedFPS = (smoothedFPS ?? instantFPS) * 0.8 + instantFPS * 0.2
             }
             lastFrameTime = now
-            let next = Frame(image: image, detection: detection, fps: smoothedFPS)
+            let next = Frame(image: image, detection: detection, fps: smoothedFPS,
+                             promptRevision: appliedPromptRevision)
             DispatchQueue.main.async { [weak self] in
-                guard let self, self.wantsCamera else { return }
+                guard let self, self.wantsCamera, self.promptRevision == next.promptRevision else { return }
                 self.frame = next
             }
         } catch {
             failed = true
             setStatus("推理失败：\(error.localizedDescription)")
-            DispatchQueue.main.async { [weak self] in self?.frame = nil }
+            DispatchQueue.main.async { [weak self] in
+                self?.isReady = false
+                self?.frame = nil
+            }
             queue.async { [weak self] in self?.session.stopRunning() }
         }
     }
